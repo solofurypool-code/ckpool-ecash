@@ -625,13 +625,22 @@ static int ser_bip34_height(uint8_t *buf, uint32_t height)
 	return nlen + 1;
 }
 
+/* The output script for an address already validated by the node. eCash
+ * addresses are CashAddr, which the Bitcoin decoders do not know. */
+static int pool_address_to_txn(char *p2h, const char *addr, const bool script, const bool segwit)
+{
+	if (ckpool.ecash)
+		return ecash_address_to_txn(p2h, addr);
+	return address_to_txn(p2h, addr, script, segwit);
+}
+
 static void generate_coinbase(workbase_t *wb)
 {
 	uint64_t u64, g64, d64 = 0;
 	uint32_t u32;
 	sdata_t *sdata = ckpool.sdata;
 	char header[272];
-	int len, ofs = 0;
+	int len, ofs = 0, xec_outs;
 	ts_t now;
 
 	/* Set fixed length coinb1 arrays to be more than enough */
@@ -709,15 +718,19 @@ static void generate_coinbase(workbase_t *wb)
 	wb->coinb2len += 4;
 
 	// Generation value
-	g64 = wb->coinbasevalue;
+	/* eCash: the miner fund and the staking reward come off the top, as in
+	 * ecash-ckpool-solo; any donation is a share of what is left. Both
+	 * amounts are zero on every other coin. */
+	g64 = wb->coinbasevalue - wb->xec.minerfund_amount - wb->xec.staking_amount;
+	xec_outs = (wb->xec.minerfund_amount > 0) + (wb->xec.staking_amount > 0);
 	if (ckpool.donvalid && ckpool.donation > 0) {
 		double dbl64 = (double)g64 / 100 * ckpool.donation;
 
 		d64 = dbl64;
 		g64 -= d64; // To guarantee integers add up to the original coinbasevalue
-		wb->coinb2bin[wb->coinb2len++] = 2 + wb->insert_witness;
+		wb->coinb2bin[wb->coinb2len++] = 2 + xec_outs + wb->insert_witness;
 	} else
-		wb->coinb2bin[wb->coinb2len++] = 1 + wb->insert_witness;
+		wb->coinb2bin[wb->coinb2len++] = 1 + xec_outs + wb->insert_witness;
 
 	u64 = htole64(g64);
 	memcpy(&wb->coinb2bin[wb->coinb2len], &u64, sizeof(uint64_t));
@@ -726,7 +739,7 @@ static void generate_coinbase(workbase_t *wb)
 	/* Coinb2 address goes here, takes up 23~25 bytes + 1 byte for length */
 
 	wb->coinb3len = 0;
-	wb->coinb3bin = ckzalloc(256 + wb->insert_witness * (8 + witnessdata_size + 2));
+	wb->coinb3bin = ckzalloc(512 + wb->insert_witness * (8 + witnessdata_size + 2));
 
 	if (ckpool.donvalid && ckpool.donation > 0) {
 		u64 = htole64(d64);
@@ -738,6 +751,25 @@ static void generate_coinbase(workbase_t *wb)
 		wb->coinb3len += sdata->dontxnlen;
 	} else
 		ckpool.donation = 0;
+
+	/* eCash: miner fund, then staking reward, the order of
+	 * ecash-ckpool-solo */
+	if (wb->xec.minerfund_amount > 0) {
+		u64 = htole64(wb->xec.minerfund_amount);
+		memcpy(wb->coinb3bin + wb->coinb3len, &u64, sizeof(uint64_t));
+		wb->coinb3len += sizeof(uint64_t);
+		wb->coinb3bin[wb->coinb3len++] = wb->xec.minerfund_txnlen;
+		memcpy(wb->coinb3bin + wb->coinb3len, wb->xec.minerfund_txn, wb->xec.minerfund_txnlen);
+		wb->coinb3len += wb->xec.minerfund_txnlen;
+	}
+	if (wb->xec.staking_amount > 0) {
+		u64 = htole64(wb->xec.staking_amount);
+		memcpy(wb->coinb3bin + wb->coinb3len, &u64, sizeof(uint64_t));
+		wb->coinb3len += sizeof(uint64_t);
+		wb->coinb3bin[wb->coinb3len++] = wb->xec.staking_txnlen;
+		memcpy(wb->coinb3bin + wb->coinb3len, wb->xec.staking_txn, wb->xec.staking_txnlen);
+		wb->coinb3len += wb->xec.staking_txnlen;
+	}
 
 	if (wb->insert_witness) {
 		// 0 value
@@ -1179,6 +1211,10 @@ static void add_base(sdata_t *sdata, workbase_t *wb, bool *new_block)
 	 * wb->network_diff / current_workbase->network_diff on the client's
 	 * bound sdata, so mixed-network proxies remain correct. */
 	wb->network_diff = diff_from_nbits(wb->headerbin + 72);
+	/* eCash: a block has to meet the real time target, which is never
+	 * easier than nbits */
+	if (ckpool.ecash && wb->xec.rtt_diff > wb->network_diff)
+		wb->network_diff = wb->xec.rtt_diff;
 	if (wb->network_diff < 1)
 		wb->network_diff = 1;
 	stats->network_diff = wb->network_diff;
@@ -1859,6 +1895,12 @@ retry:
 		if (unlikely(retries))
 			LOGWARNING("Generator succeeded in update_base after retrying");
 
+		/* eCash: before anything is built on the template */
+		if (ckpool.ecash && !ecash_parse_template(&wb->xec, wb->gbtroot, wb->coinbasevalue, wb->nbit)) {
+			clear_workbase(wb);
+			goto out;
+		}
+
 		txn_array = yyjson_obj_get(wb->gbtroot, "transactions");
 		txns = wb_merkle_bin_txns(sdata, wb, txn_array, true);
 
@@ -2519,6 +2561,11 @@ static bool local_block_submit(char *gbt_block, const uchar *flip32, int height)
 		save_unsubmitted_block(gbt_block, rhash, height);
 	ret = submitted > 0;
 	free(gbt_block);
+	/* eCash: never force our block ahead. If avalanche rejected it,
+	 * pushing it would leave us mining a chain the network has
+	 * discarded (ecash-ckpool-solo does the same). */
+	if (ckpool.ecash)
+		return ret;
 	generator_preciousblock(rhash);
 
 	/* Check failures that may be inconclusive but were submitted via other
@@ -6476,7 +6523,7 @@ static bool user_publish_address(sdata_t *sdata, user_instance_t *user, const ch
 	char txnbin[sizeof(user->txnbin)];
 	int txnlen;
 
-	txnlen = address_to_txn(txnbin, username, script, segwit);
+	txnlen = pool_address_to_txn(txnbin, username, script, segwit);
 	if (unlikely(txnlen < 1))
 		return false;
 	ck_wlock(&sdata->instance_lock);
@@ -7174,7 +7221,9 @@ test_blocksolve(const stratum_instance_t *client, const workbase_t *wb, const uc
 	/* Submit anything over 99.9% of the diff in case of rounding errors.
 	 * The share's own workbase sets its target, not the current one, which
 	 * can differ, such as across min difficulty blocks on testnet. */
-	network_diff = wb->network_diff * 0.999;
+	/* eCash: the real time target of this very moment, not the one the
+	 * template was built with */
+	network_diff = (ckpool.ecash ? ecash_block_diff(&wb->xec, wb->network_diff) : wb->network_diff) * 0.999;
 	if (likely(diff < network_diff))
 		return;
 
@@ -11387,22 +11436,22 @@ void *stratifier(void *arg)
 
 		/* Store this for use elsewhere */
 		hex2bin(scriptsig_header_bin, scriptsig_header, 41);
-		sdata->txnlen = address_to_txn(sdata->txnbin, ckpool.btcaddress, ckpool.script, ckpool.segwit);
+		sdata->txnlen = pool_address_to_txn(sdata->txnbin, ckpool.btcaddress, ckpool.script, ckpool.segwit);
 
 		/* Find a valid donation address if possible */
 		if (generator_checkaddr(ckpool.donaddress, &ckpool.donscript, &ckpool.donsegwit)) {
 			ckpool.donvalid = true;
-			sdata->dontxnlen = address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
+			sdata->dontxnlen = pool_address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
 			LOGNOTICE("BTC donation address valid %s", ckpool.donaddress);
 		} else if (generator_checkaddr(ckpool.tndonaddress, &ckpool.donscript, &ckpool.donsegwit)) {
 			ckpool.donaddress = ckpool.tndonaddress;
 			ckpool.donvalid = true;
-			sdata->dontxnlen = address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
+			sdata->dontxnlen = pool_address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
 			LOGNOTICE("BTC testnet donation address valid %s", ckpool.donaddress);
 		} else if (generator_checkaddr(ckpool.rtdonaddress, &ckpool.donscript, &ckpool.donsegwit)) {
 			ckpool.donaddress = ckpool.rtdonaddress;
 			ckpool.donvalid = true;
-			sdata->dontxnlen = address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
+			sdata->dontxnlen = pool_address_to_txn(sdata->dontxnbin, ckpool.donaddress, ckpool.donscript, ckpool.donsegwit);
 			LOGNOTICE("BTC regtest donation address valid %s", ckpool.donaddress);
 			ckpool.regtest = true;
 		} else

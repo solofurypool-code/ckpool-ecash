@@ -37,7 +37,7 @@ libckpool_a_LIBADD = $(native_objs)
 
 bin_PROGRAMS = ckpool ckpmsg notifier
 ckpool_SOURCES = ckpool.c generator.c bitcoin.c stratifier.c stratifier_stats.h connector.c \
-		 yyjson.c yyjson_util.c
+		 yyjson.c yyjson_util.c ecash.c ecash.h
 ckpool_LDADD = libckpool.a @LIBS@ @CAPNP_LIBS@ @SV2_LIBS@
 
 if HAVE_CAPNP

@@ -1150,6 +1150,13 @@ static bool address_plausible(const char *addr)
 	if (unlikely(!addr))
 		return false;
 	len = strlen(addr);
+	/* eCash: a CashAddr with a valid checksum, with or without its prefix,
+	 * and nothing else */
+	if (ckpool.ecash) {
+		char txn[32];
+
+		return len <= MAX_ADDR_LEN && ecash_address_to_txn(txn, addr) > 0;
+	}
 	if (len < 25 || len > MAX_ADDR_LEN)
 		return false;
 	for (i = 0; i < len; i++) {

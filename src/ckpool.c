@@ -1856,6 +1856,15 @@ static void parse_config(void)
 	yyjson_obj_get_int(&ckpool.maxsubclients, json_conf, "maxsubclients");
 	yyjson_obj_get_bool(&ckpool.reconnect, json_conf, "reconnect");
 	yyjson_obj_get_double(&ckpool.donation, json_conf, "donation");
+	/* The command line switch wins; the key can only turn eCash on */
+	if (yyjson_obj_get(json_conf, "ecash")) {
+		bool ecash_conf = false;
+
+		if (!yyjson_obj_get_bool(&ecash_conf, json_conf, "ecash"))
+			ckpool.ecash_bad = true;
+		else if (ecash_conf)
+			ckpool.ecash = true;
+	}
 	/* Avoid dust-sized donations */
 	if (ckpool.donation < 0.1)
 		ckpool.donation = 0;
@@ -1955,6 +1964,7 @@ static void prepare_child(proc_instance_t *pi, void *process, char *name)
 
 static struct option long_options[] = {
 	{"btcsolo",	no_argument,		0,	'B'},
+	{"ecash",	no_argument,		0,	'x'},
 	{"config",	required_argument,	0,	'c'},
 	{"daemonise",	no_argument,		0,	'D'},
 	{"group",	required_argument,	0,	'g'},
@@ -2081,6 +2091,7 @@ static void report_config(void)
 	printf("btcaddress = %s\n", ckpool.btcaddress ? ckpool.btcaddress : "(none)");
 	printf("btcsig = %s\n", ckpool.btcsig ? ckpool.btcsig : "(none)");
 	printf("donation = %.2f\n", ckpool.donation);
+	printf("ecash = %s\n", ckpool.ecash ? "true" : "false");
 
 	printf("mindiff = %"PRId64"\n", ckpool.mindiff);
 	printf("startdiff = %"PRId64"\n", ckpool.startdiff);
@@ -2186,8 +2197,11 @@ int main(int argc, char **argv)
 	if (!strcmp(appname, "ckproxy"))
 		ckpool.proxy = true;
 
-	while ((c = getopt_long(argc, argv, "Bc:Dd:g:HhkLl:Nn:PpqRS:s:Ttu", long_options, &i)) != -1) {
+	while ((c = getopt_long(argc, argv, "Bc:Dd:g:HhkLl:Nn:PpqRS:s:Ttux", long_options, &i)) != -1) {
 		switch (c) {
+			case 'x':
+				ckpool.ecash = true;
+				break;
 			case 'B':
 				if (ckpool.proxy)
 					quit(1, "Cannot set both proxy and btcsolo mode");
@@ -2346,6 +2360,14 @@ int main(int argc, char **argv)
 		if (!ckpool.btcdpass[i])
 			ckpool.btcdpass[i] = strdup("pass");
 	}
+
+	if (ckpool.ecash_bad)
+		quit(1, "Config key \"ecash\" must be true or false, aborting!");
+	/* An IPC template has none of the eCash fields */
+	if (ckpool.ecash && ckpool.ipcmining)
+		quit(1, "eCash mode cannot use \"ipcmining\", aborting!");
+	if (ckpool.ecash && ckpool.proxy)
+		quit(1, "eCash mode is for a pool on a Bitcoin ABC node, not a proxy, aborting!");
 
 	ckpool.donaddress = "bc1q28kkr5hk4gnqe3evma6runjrd2pvqyp8fpwfzu";
 

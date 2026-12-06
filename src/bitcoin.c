@@ -16,6 +16,7 @@
 #include "bitcoin.h"
 #include "stratifier.h"
 #include "yyjson.h"
+#include "ecash.h"
 
 static char* understood_rules[] = {"segwit"};
 
@@ -39,11 +40,25 @@ bool validate_address(connsock_t *cs, const char *address, bool *script, bool *s
 	yyjson_val *root, *res_val, *valid_val, *tmp_val;
 	char *rpc_req;
 	bool ret = false;
+	int ecash_script_len = 0;
 
 	*script = *segwit = false;
 	if (unlikely(!address)) {
 		LOGWARNING("Null address passed to validate_address");
 		return ret;
+	}
+	/* Bitcoin ABC still calls a legacy base58 address valid, and a Bitcoin
+	 * address is one. An eCash pool pays CashAddr only, as
+	 * ecash-ckpool-solo does. Checked here first so that nothing but a
+	 * well formed eCash address is ever sent to the node. */
+	if (ckpool.ecash) {
+		char txn[32];
+
+		ecash_script_len = ecash_address_to_txn(txn, address);
+		if (!ecash_script_len) {
+			LOGNOTICE("Address %s rejected: eCash mode requires an eCash CashAddr", address);
+			return ret;
+		}
 	}
 
 	/* The address can be an untrusted mining username. Escape it as one
@@ -84,6 +99,11 @@ bool validate_address(connsock_t *cs, const char *address, bool *script, bool *s
 		goto out;
 	}
 	ret = true;
+	if (ckpool.ecash) {
+		/* P2SH is 23 bytes, P2PKH 25. No segwit on eCash. */
+		*script = ecash_script_len == 23;
+		goto out;
+	}
 	tmp_val = yyjson_obj_get(res_val, "isscript");
 	if (unlikely(!tmp_val)) {
 		/* All recent bitcoinds with wallet support built in should

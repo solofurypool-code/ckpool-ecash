@@ -238,6 +238,13 @@ struct ckpool_instance {
 	/* Are we running in btcsolo mode */
 	bool btcsolo;
 
+	/* Mining eCash (XEC) on a Bitcoin ABC node: -x / --ecash or
+	 * "ecash": true. Adds the miner fund and staking reward outputs the
+	 * template asks for, applies the real time target to block solves,
+	 * accepts only eCash CashAddr usernames, never calls preciousblock. */
+	bool ecash;
+	bool ecash_bad; // "ecash" in the config is not a boolean
+
 	/* Are we running in userproxy mode */
 	bool userproxy;
 

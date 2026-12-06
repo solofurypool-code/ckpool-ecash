@@ -1,8 +1,8 @@
 AM_CPPFLAGS = -I$(top_srcdir)/src -I$(top_builddir)
 LDADD = $(top_srcdir)/src/libckpool.a
 
-check_PROGRAMS = sha256 validate_address reject_stats base64 cmdarg api_reply api_handlers
-TESTS = sha256 validate_address reject_stats base64 cmdarg api_reply api_handlers web.sh
+check_PROGRAMS = sha256 validate_address reject_stats base64 cmdarg api_reply api_handlers ecash
+TESTS = sha256 validate_address reject_stats base64 cmdarg api_reply api_handlers ecash web.sh
 # The ckproxy web interface, in Python; skipped without python 3.9 or later
 EXTRA_DIST = web.sh
 
@@ -24,8 +24,10 @@ api_handlers_CFLAGS = $(AM_CFLAGS) $(CFLAGS) -ffunction-sections -fdata-sections
 api_handlers_LDFLAGS = -Wl,--gc-sections
 
 # Exercise address validation with a local RPC stub; no bitcoind is contacted.
-validate_address_SOURCES = validate_address.c $(top_srcdir)/src/bitcoin.c \
+validate_address_SOURCES = validate_address.c $(top_srcdir)/src/bitcoin.c $(top_srcdir)/src/ecash.c \
 	$(top_srcdir)/src/yyjson.c $(top_srcdir)/src/yyjson_util.c
+# eCash: CashAddr decoding, the real time target and the template fields.
+ecash_SOURCES = ecash.c $(top_srcdir)/src/ecash.c $(top_srcdir)/src/yyjson.c $(top_srcdir)/src/yyjson_util.c
 validate_address_CPPFLAGS = $(AM_CPPFLAGS)
 
 if HAVE_SV2

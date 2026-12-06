@@ -16,6 +16,8 @@
 #include "bitcoin.h"
 #include "libckpool.h"
 
+ckpool_t ckpool;
+
 static const char valid_address[] = "bc1q28kkr5hk4gnqe3evma6runjrd2pvqyp8fpwfzu";
 /* The 127-byte username recovered from the crashing thread's stack. */
 static const char crash_address[] =

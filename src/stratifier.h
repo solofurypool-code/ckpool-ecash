@@ -10,6 +10,8 @@
 #ifndef STRATIFIER_H
 #define STRATIFIER_H
 
+#include "ecash.h"
+
 /* Generic structure for both workbase in stratifier and gbtbase in generator */
 struct genwork {
 	/* Hash table data */
@@ -47,6 +49,7 @@ struct genwork {
 	char nbit[12];
 	uint64_t coinbasevalue;
 	int height;
+	struct ecash_work xec; /* eCash only, all zero otherwise */
 	char *flags;
 	int txns;
 	char *txn_data;
