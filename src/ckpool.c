@@ -1856,6 +1856,7 @@ static void parse_config(void)
 	yyjson_obj_get_int(&ckpool.maxsubclients, json_conf, "maxsubclients");
 	yyjson_obj_get_bool(&ckpool.reconnect, json_conf, "reconnect");
 	yyjson_obj_get_double(&ckpool.donation, json_conf, "donation");
+	yyjson_obj_get_string(&ckpool.ecash_donaddress, json_conf, "donaddress");
 	/* The command line switch wins; the key can only turn eCash on */
 	if (yyjson_obj_get(json_conf, "ecash")) {
 		bool ecash_conf = false;
@@ -2092,6 +2093,7 @@ static void report_config(void)
 	printf("btcsig = %s\n", ckpool.btcsig ? ckpool.btcsig : "(none)");
 	printf("donation = %.2f\n", ckpool.donation);
 	printf("ecash = %s\n", ckpool.ecash ? "true" : "false");
+	printf("donaddress = %s\n", ckpool.ecash_donaddress ? ckpool.ecash_donaddress : "(default)");
 
 	printf("mindiff = %"PRId64"\n", ckpool.mindiff);
 	printf("startdiff = %"PRId64"\n", ckpool.startdiff);
@@ -2370,6 +2372,11 @@ int main(int argc, char **argv)
 		quit(1, "eCash mode is for a pool on a Bitcoin ABC node, not a proxy, aborting!");
 
 	ckpool.donaddress = "bc1q28kkr5hk4gnqe3evma6runjrd2pvqyp8fpwfzu";
+	/* eCash: the address above does not exist on that chain, so a pool
+	 * can name the address its "donation" percentage is paid to. On
+	 * Bitcoin the key is ignored. */
+	if (ckpool.ecash && ckpool.ecash_donaddress && ckpool.ecash_donaddress[0])
+		ckpool.donaddress = ckpool.ecash_donaddress;
 
 	/* Donations on testnet are meaningless but required for complete
 	 * testing. Testnet and regtest addresses */

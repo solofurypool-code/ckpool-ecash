@@ -244,6 +244,7 @@ struct ckpool_instance {
 	 * accepts only eCash CashAddr usernames, never calls preciousblock. */
 	bool ecash;
 	bool ecash_bad; // "ecash" in the config is not a boolean
+	char *ecash_donaddress; // "donaddress": where the donation goes, eCash only
 
 	/* Are we running in userproxy mode */
 	bool userproxy;
