@@ -2,6 +2,18 @@
 
 by Con Kolivas
 
+> **This fork adds eCash (XEC) mining.** Run ckpool against a
+> [Bitcoin ABC](https://www.bitcoinabc.org/) node with `-x` (or `"ecash": true`)
+> and it mines eCash over Stratum V1 and Stratum V2 following eCash's
+> consensus rules: the miner fund and staking reward outputs, the real time
+> target, eCash CashAddr addresses. Everything else is ckpool as published by Con Kolivas, and
+> nothing changes when eCash mode is off.
+>
+> Start with **[README-ECASH.md](README-ECASH.md)** and the example
+> configuration **[ckpool.ecash.conf](ckpool.ecash.conf)**. The eCash changes
+> are three commits on top of upstream ckpool, maintained by
+> [SoloFury](https://solofury.com), whose eCash pool runs the same changes.
+
 Ultra low overhead massively scalable multi-process, multi-threaded modular
 bitcoin mining pool, proxy, passthrough, and library in c for Linux.
 

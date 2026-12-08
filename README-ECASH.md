@@ -47,6 +47,23 @@ apply the same target. Standard and extended channels both work. Job
 declaration has not been tried on eCash. Proxy modes and `ipcmining` are
 refused in eCash mode.
 
+## Building
+
+The same as ckpool (see the main README); for Stratum V2, libsodium is needed:
+
+```
+sudo apt install build-essential yasm autoconf automake libtool pkgconf \
+	libzmq3-dev libsodium-dev
+git clone https://github.com/solofurypool-code/ckpool-ecash.git
+cd ckpool-ecash
+./autogen.sh && ./configure && make
+make check
+src/ckpool -B -x -c ckpool.ecash.conf
+```
+
+`-B` is solo mode: each miner's username is the eCash address that block
+rewards are paid to. Without `-B`, ckpool pays the block to `btcaddress`.
+
 ## Configuration
 
 ```
@@ -80,7 +97,9 @@ miner fund and the staking reward. On Bitcoin the key is ignored.
 
 A Bitcoin ABC node with its default settings is enough: `-enablertt` is on
 by default and the miner fund and staking reward fields come with the
-template. See the main
+template. For new block notifications set `"zmqblock"` to the node's
+`zmqpubhashblock` address: ckpool's default, `tcp://127.0.0.1:28332`, may be
+another coin's node on a machine that runs several. See the main
 README for the other keys and for the Stratum V2 ones.
 
 ckpool treats every listening port above 4000 as a high difficulty port,
@@ -92,6 +111,11 @@ Miners connect to Stratum V2 with
 `stratum2+tcp://host:port/<authority key>`; the key is printed in the log at
 startup. Keep `sv2_authority_key` and `sv2_static_key` on a permanent path,
 or the key changes at each restart.
+
+Firmware with separate fields asks for host, port and authority key apart.
+On AxeOS (2.14 or later) choose Stratum V2 and also tick **Require
+Authentication**: the miner then refuses any server whose certificate is not
+signed by the authority key, instead of only encrypting the connection.
 
 ## What miners will see
 
@@ -110,19 +134,25 @@ the network delay. Shares are tested, and blocks submitted, as they arrive.
 the real time target against values taken from a Bitcoin ABC 0.34.6 node on
 mainnet.
 
-Tested so far:
+Tested on this branch:
 
-- coinbase outputs identical to ecash-ckpool-solo on the same template, and
-  to a pool in production on mainnet templates;
+- `make check`: all tests pass, Stratum V2 ones included;
+- on mainnet templates of a Bitcoin ABC node, the coinbase is byte for byte
+  the one of a pool in production: same four outputs, same order, same
+  amounts;
 - the real time target recomputed by ckpool equal to the node's on every
   mainnet template seen;
-- blocks solved and submitted to a test node, including solves below the
-  template's RTT but above the RTT of the moment;
-- Stratum V2 extended and standard channels with a Bitaxe (AxeOS) on a
-  mainnet node.
+- blocks solved over Stratum V1 and submitted to a test node, each with the
+  four outputs and with no `preciousblock` call.
 
-Not yet: a block accepted by the eCash network. Braiins OS has not been
-tried either.
+The same eCash changes, carried on SoloFury's own ckpool branch, run
+SoloFury's eCash pool on mainnet. There they were also checked against
+ecash-ckpool-solo on the same template, and used by a Bitaxe (AxeOS) over
+Stratum V2 with extended and standard channels and with Require
+Authentication on.
+
+Not yet: a block accepted by the eCash network. Braiins OS and NerdQAxe have
+not been tried.
 
 ## Credits
 
